@@ -35,7 +35,7 @@ const (
 // drawPet 依寵物狀態挑出動畫與影格並畫出來。
 //
 //   - 走路：播放爬行動畫
-//   - 呼吸：停在走路圖的第一格，身體高度輕輕起伏，腳底固定
+//   - 呼吸：停在走路圖的第一格，身體高度輕輕起伏，腳底固定，嘴巴跟著一張一合
 //   - 其他停止動作：播放 Pet 隨機挑選的 GIF 動作（播一輪）
 //   - 被拖曳：Pet 的動畫時間不前進，所以會停在當下那一格（呼吸也會暫停）
 //   - 被單擊：在目前的畫面上疊加壓扁 → 彈回的伸縮效果
@@ -43,6 +43,7 @@ func drawPet(screen *ebiten.Image, p *Pet, s *Sprites) {
 	var anim *Animation
 	var frame *ebiten.Image
 	breath := 1.0 // 垂直方向的額外縮放倍率，1 表示不變
+	var mouth *ebiten.Image
 	sx, sy := squashScale(p)
 
 	switch {
@@ -57,6 +58,12 @@ func drawPet(screen *ebiten.Image, p *Pet, s *Sprites) {
 		// 開始與結束都是原本的身高，切回走路時不會突然跳一下。
 		phase := 2 * math.Pi * float64(p.AnimTicks()) / breathCycleTicks
 		breath = 1 + breathAmount*math.Sin(phase)
+		// 嘴巴開合：(1-cos)/2 從 0 平滑升到 1 再回到 0 是張合一次，
+		// 相位乘上 mouthRepeats，呼吸一次的時間內就張合 mouthRepeats 次。
+		// 因為是整數次，開始與結束都是閉著的，和原圖的嘴銜接。
+		if s.mouth != nil {
+			mouth = s.mouth.ImageAt((1 - math.Cos(phase*mouthRepeats)) / 2)
+		}
 	default:
 		anim = s.idles[p.IdleAction()]
 		frame = anim.FrameAt(p.AnimTicks())
@@ -91,6 +98,15 @@ func drawPet(screen *ebiten.Image, p *Pet, s *Sprites) {
 	op.GeoM.Translate((winSize-drawW)/2, winSize-spriteBottomMargin-drawH)
 
 	screen.DrawImage(frame, op)
+
+	// 4. 呼吸時把嘴巴圖疊在身體上：先移到嘴巴在影格中的位置，
+	//    再套用和身體完全相同的翻轉、縮放、位移，所以會精準貼在臉上一起變形。
+	if mouth != nil {
+		mop := &ebiten.DrawImageOptions{Filter: ebiten.FilterLinear}
+		mop.GeoM.Translate(s.mouth.x, s.mouth.y)
+		mop.GeoM.Concat(op.GeoM)
+		screen.DrawImage(mouth, mop)
+	}
 }
 
 // squashScale 依壓扁進度回傳水平、垂直的額外縮放倍率；沒在壓扁時回傳 (1, 1)。

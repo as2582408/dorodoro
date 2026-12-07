@@ -6,6 +6,7 @@
 //   - 左鍵按住：壓扁寵物；按住拖曳：移動寵物
 //   - 右鍵：跳出選單，可以「新增寵物」或「關閉這隻寵物」（目前只支援 macOS）
 //   - Esc：關閉這隻寵物
+//   - 有兩隻以上時，每 5 分鐘會自己多一隻，最多 10 隻
 //
 // 檔案分工：
 //
@@ -20,6 +21,10 @@
 //	menu_darwin.go    macOS 專用：原生右鍵選單
 //	menu_other.go     其他平台的空實作
 //	spawn.go  新增寵物：再啟動一個自己這個程式
+//	registry.go  寵物名冊：讓多隻寵物（各自獨立的程式）知道總共有幾隻
+//	alive_unix.go／alive_other.go  檢查某個 PID 的程式是否還活著
+//	autospawn.go 兩隻以上時每 5 分鐘自動新增一隻，最多 10 隻
+//	mouth.go  呼吸時嘴巴開合
 //	topmost_darwin.go macOS 專用：視窗提升到最前面、出現在所有桌面
 //	topmost_other.go  其他平台的空實作
 //
@@ -76,6 +81,12 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// ===== 登記到寵物名冊（registry.go），結束時移除 =====
+	// 用 defer：不論按 Esc、右鍵「關閉這隻寵物」，主迴圈結束後都會執行。
+	// log.Fatal 或被強制結束時不會執行，留下的檔案由其他寵物讀名冊時清掉。
+	registerPet()
+	defer unregisterPet()
+
 	// ===== 啟動主迴圈 =====
 	// 這個呼叫會一直阻塞，直到視窗關閉或 Update 回傳錯誤。
 	if err := ebiten.RunGameWithOptions(newGame(sprites), &ebiten.RunGameOptions{
@@ -89,6 +100,8 @@ func main() {
 	}); err != nil {
 		// 正常關閉時 Update 回傳的是 ebiten.Termination，
 		// RunGame 會把它轉成 nil，所以走到這裡代表真的出錯了。
+		// log.Fatal 不會執行 defer，所以先自己移除登記。
+		unregisterPet()
 		log.Fatal(err)
 	}
 }

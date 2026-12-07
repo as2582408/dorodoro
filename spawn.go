@@ -20,17 +20,24 @@ const spawnOffset = winSize / 2
 // 用 -x、-y 參數告訴新程式要出現在哪裡（見 main.go 的 parseStartPosition）。
 //
 // 每隻寵物都是獨立的程式，所以關掉其中一隻不會影響其他隻。
+//
+// 從右鍵選單新增時，新寵物出現在目前這隻的右邊。
 func spawnPet() {
+	wx, wy := ebiten.WindowPosition()
+	spawnPetAt(wx+spawnOffset, wy)
+}
+
+// spawnPetAt 啟動一隻新寵物，視窗左上角在 (x, y)（超出螢幕會被拉回來）。
+func spawnPetAt(x, y int) {
 	exe, err := os.Executable()
 	if err != nil {
 		log.Println("新增寵物失敗：找不到執行檔：", err)
 		return
 	}
 
-	wx, wy := ebiten.WindowPosition()
 	cmd := exec.Command(exe,
-		"-x", strconv.Itoa(wx+spawnOffset),
-		"-y", strconv.Itoa(wy),
+		"-x", strconv.Itoa(x),
+		"-y", strconv.Itoa(y),
 	)
 	// 新寵物的錯誤訊息也印到同一個終端機，方便除錯
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

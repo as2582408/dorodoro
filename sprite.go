@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/gif"
+	"log"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
@@ -95,6 +96,7 @@ func (a *Animation) FrameAt(ticks int) *ebiten.Image {
 type Sprites struct {
 	walk  *Animation   // 走路
 	idles []*Animation // 停止時隨機挑一個播放的動作
+	mouth *Mouth       // 呼吸時開合的嘴巴（疊在走路第一格上）；找不到嘴巴時為 nil
 }
 
 // loadSprites 解碼所有嵌入的 GIF。
@@ -118,7 +120,13 @@ func loadSprites() (*Sprites, error) {
 	idle2.repeats = idle2Repeats
 	// 提購物袋踏步時一邊往前挪一點
 	idle2.moveSpeed = idle2MoveSpeed
-	return &Sprites{walk: walk, idles: []*Animation{idle1, idle2}}, nil
+
+	// 嘴巴只是錦上添花：找不到的話印出原因，寵物照樣能跑，只是呼吸時嘴巴不會動
+	mouth, err := loadMouth()
+	if err != nil {
+		log.Println("嘴巴開合停用：", err)
+	}
+	return &Sprites{walk: walk, idles: []*Animation{idle1, idle2}, mouth: mouth}, nil
 }
 
 // loadAnimation 把一個 GIF 轉成 Animation。
@@ -126,7 +134,7 @@ func loadSprites() (*Sprites, error) {
 //   - facesLeft：原圖角色是否面向左邊
 //   - frameTicks：大於 0 時，每一格都改用這個停留時間；等於 0 時使用 GIF 自帶的速度
 func loadAnimation(name string, data []byte, facesLeft bool, frameTicks int) (*Animation, error) {
-	frames, delays, err := processGIF(data)
+	frames, delays, _, err := processGIF(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s：%w", name, err)
 	}
@@ -152,19 +160,19 @@ func loadAnimation(name string, data []byte, facesLeft bool, frameTicks int) (*A
 
 // processGIF 把 GIF 資料轉成去背、裁切好的完整影格，並回傳每格的延遲（單位 1/100 秒）。
 // 只用標準函式庫的 image 套件，不依賴 Ebitengine。
-func processGIF(data []byte) ([]*image.RGBA, []int, error) {
+// origin 是裁切範圍的左上角在原圖中的位置，用來把原圖座標換算成裁切後的座標（見 mouth.go）。
+func processGIF(data []byte) (frames []*image.RGBA, delays []int, origin image.Point, err error) {
 	g, err := gif.DecodeAll(bytes.NewReader(data))
 	if err != nil {
-		return nil, nil, fmt.Errorf("解碼 GIF 失敗：%w", err)
+		return nil, nil, image.Point{}, fmt.Errorf("解碼 GIF 失敗：%w", err)
 	}
 	if len(g.Image) == 0 {
-		return nil, nil, fmt.Errorf("GIF 沒有任何影格")
+		return nil, nil, image.Point{}, fmt.Errorf("GIF 沒有任何影格")
 	}
 
 	// 1. 依序把每一格疊加到同一張畫布上，複製出完整影格。
 	//    目前這幾個 GIF 的處置方式（disposal）都是「保留上一格」，所以直接疊加即可。
 	canvas := image.NewRGBA(image.Rect(0, 0, g.Config.Width, g.Config.Height))
-	var frames []*image.RGBA
 	for _, pal := range g.Image {
 		draw.Draw(canvas, pal.Bounds(), pal, pal.Bounds().Min, draw.Over)
 		f := image.NewRGBA(canvas.Bounds())
@@ -183,7 +191,7 @@ func processGIF(data []byte) ([]*image.RGBA, []int, error) {
 	for i, f := range frames {
 		frames[i] = crop(f, union)
 	}
-	return frames, g.Delay, nil
+	return frames, g.Delay, union.Min, nil
 }
 
 // removeBackground 從圖片四周邊緣開始做「洪水填充」（flood fill），

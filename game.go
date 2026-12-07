@@ -11,9 +11,10 @@ import "github.com/hajimehoshi/ebiten/v2"
 //
 // 這樣每個模組只管自己的事，要改某一塊時不必動到其他檔案。
 type Game struct {
-	pet     *Pet     // 寵物的行為狀態
-	input   *Input   // 滑鼠鍵盤輸入狀態
-	sprites *Sprites // 寵物的所有動畫
+	pet     *Pet        // 寵物的行為狀態
+	input   *Input      // 滑鼠鍵盤輸入狀態
+	sprites *Sprites    // 寵物的所有動畫
+	spawner AutoSpawner // 兩隻以上時每 5 分鐘自動新增一隻
 
 	topmostDone bool // 是否已經把視窗提升到最前面（只需做一次）
 }
@@ -42,6 +43,9 @@ func (g *Game) Update() error {
 		makeTopmost()
 		g.topmostDone = true
 	}
+
+	// 0-1. 自動新增寵物的計時。放在最前面，拖曳、按住時也照常計時。
+	g.spawner.Update()
 
 	// 1. 先處理輸入：使用者要求離開就直接結束
 	if g.input.Update() {
